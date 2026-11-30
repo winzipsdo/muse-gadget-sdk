@@ -64,3 +64,8 @@ CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=12
 CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=12
 CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=12
 CONFIG_BT_NIMBLE_TRANSPORT_EVT_COUNT=15
+
+# Cardputer ADV port: Chinese/Japanese/Korean captions (Unifont, ~1.2 MB flash, no RAM).
+CONFIG_MUSE_CJK_FONT=y
+# Cardputer ADV port: replies fill the screen below the status line (as on the StickS3).
+CONFIG_MUSE_SMALL_FULL_REPLY=y

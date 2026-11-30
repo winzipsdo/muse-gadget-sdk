@@ -513,6 +513,15 @@ static lv_obj_t *s_ring;
 static lv_obj_t *s_bar;     /* compact layout's stand-in for the ring */
 #if CONFIG_MUSE_SMALL_FULL_REPLY
 #define FULL_REPLY_TOP 18   /* under the compact status line */
+/* Cardputer ADV: Muse stays on screen during a reply, shrunk to
+ * 64 px (one pixel a cell) in a column on the left, and the reply fills the
+ * rest. Elsewhere Muse steps aside and the reply takes the whole width. */
+#if CONFIG_MUSE_BOARD_M5STACK_CARDPUTER_ADV
+#define FULL_REPLY_MUSE_PX 64
+#else
+#define FULL_REPLY_MUSE_PX 0
+#endif
+#define FULL_REPLY_W (s_w - FULL_REPLY_MUSE_PX)
 static const lv_font_t *s_full_font;   /* the reply's font, from the Text size setting */
 static int s_full_size = -1;           /* the setting s_full_font was picked for */
 static int s_full_reply_h;  /* the caption's height while it fills the screen */
@@ -1626,6 +1635,40 @@ static const lv_font_t *long_caption_font(const char *text)
 #endif
 
 #if CONFIG_MUSE_SMALL_FULL_REPLY
+#if FULL_REPLY_MUSE_PX && CONFIG_MUSE_CJK_FONT
+/* Cardputer ADV: the Text size font with CJK (and what follows
+ * it) from the caption font's fallbacks. A page with CJK shows in it, so its
+ * Latin is the Text size's rather than unscii-16's; and the pager measures
+ * every page with it, so a line it wraps is a line the label shows (measured
+ * with the Text size font alone, CJK has no width and the label wraps the
+ * pager's lines a second time). With unscii-8 it measures as the caption
+ * font draws: 8 px Latin, 16 px CJK. */
+static const lv_font_t *full_mixed_font(void)
+{
+    static lv_font_t mixed;
+    static const lv_font_t *mixed_base;
+    if (!s_full_font) {
+        return caption_font();   /* before apply_text_size() picks one */
+    }
+    if (mixed_base != s_full_font) {
+        const lv_font_t *cjk = caption_font()->fallback;
+        mixed = *s_full_font;
+        mixed.fallback = cjk;
+        /* A line tall enough for both: the higher ascent and the deeper
+         * descent. With the Text size font's own (Montserrat 12's 15 px),
+         * 16 px CJK rose above its line and the first line's tops were cut. */
+        int asc = s_full_font->line_height - s_full_font->base_line;
+        int cjk_asc = cjk->line_height - cjk->base_line;
+        int desc = s_full_font->base_line > cjk->base_line ? s_full_font->base_line : cjk->base_line;
+        asc = asc > cjk_asc ? asc : cjk_asc;
+        mixed.line_height = asc + desc;
+        mixed.base_line = desc;
+        mixed_base = s_full_font;
+    }
+    return &mixed;
+}
+#endif
+
 /* The full-screen reply's font for the page the caption has now: the Text size
  * setting's, or as on the band, the caption font for a page with CJK and
  * Unifont's 8x16 for one with accented letters, the fonts that draw them. */
@@ -1636,6 +1679,14 @@ static void set_full_font(void)
 #endif
 #if CONFIG_MUSE_CJK_FONT
     if (muse_text_has_cjk(text)) {
+#if FULL_REPLY_MUSE_PX
+        /* unscii-8's rows are too short for CJK: that page keeps the caption font. */
+        if (s_full_font != &lv_font_unscii_8) {
+            lv_obj_set_style_text_font(s_caption_lbl, full_mixed_font(), 0);
+            lv_obj_set_style_text_line_space(s_caption_lbl, CJK_LINE_SPACE, 0);
+            return;
+        }
+#endif
         lv_obj_set_style_text_font(s_caption_lbl, caption_font(), 0);
         lv_obj_set_style_text_line_space(s_caption_lbl, CJK_LINE_SPACE, 0);
         return;
@@ -1655,7 +1706,11 @@ static void set_full_font(void)
  * long_glyph_px() is for the long layout. */
 static int full_glyph_px(uint32_t letter, uint32_t next)
 {
+#if FULL_REPLY_MUSE_PX && CONFIG_MUSE_CJK_FONT
+    return lv_font_get_glyph_width(full_mixed_font(), letter, next);
+#else
     return lv_font_get_glyph_width(s_full_font, letter, next);
+#endif
 }
 
 /* Lines of `font` with `space` between them in the full-screen caption. */
@@ -1671,6 +1726,17 @@ static int full_rows(const lv_font_t *font, int space)
  * fits at any size, capitals included. */
 static void apply_text_size(void)
 {
+#if CONFIG_MUSE_BOARD_M5STACK_CARDPUTER_ADV
+    /* Cardputer ADV: one step smaller for the 135 px panel's narrow reply
+     * column; Small (the default) is Montserrat 12. */
+    static const lv_font_t *const SIZES[] = {
+        [MUSE_TEXT_XSMALL] = &lv_font_unscii_8,
+        [MUSE_TEXT_SMALL] = &lv_font_montserrat_12,
+        [MUSE_TEXT_MEDIUM] = &lv_font_montserrat_14,
+        [MUSE_TEXT_LARGE] = &lv_font_montserrat_16,
+        [MUSE_TEXT_XLARGE] = &lv_font_montserrat_20,
+    };
+#else
     static const lv_font_t *const SIZES[] = {
         [MUSE_TEXT_XSMALL] = &lv_font_unscii_8,
         [MUSE_TEXT_SMALL] = &lv_font_montserrat_14,
@@ -1678,6 +1744,7 @@ static void apply_text_size(void)
         [MUSE_TEXT_LARGE] = &lv_font_montserrat_20,
         [MUSE_TEXT_XLARGE] = &lv_font_montserrat_28,
     };
+#endif
     int size = muse_settings_text_size();
     if (size == s_full_size) {
         return;
@@ -1690,7 +1757,7 @@ static void apply_text_size(void)
     }
     int cols;
     if (s_full_font == &lv_font_unscii_8) {
-        cols = (s_w - 6) / 8;
+        cols = (FULL_REPLY_W - 6) / 8;
         /* A third of the caption spare for characters wider than a byte. */
         while (lines > 1 && (cols + 1) * lines > MUSE_CAPTION_MAX * 2 / 3) {
             lines--;
@@ -1704,16 +1771,32 @@ static void apply_text_size(void)
      * bytes of the caption a character at most, but its pages without any
      * show in the Text size font, so no more of its rows than that has. */
 #if CONFIG_MUSE_CJK_FONT
-    int cjk_cols = (s_w - 6) / lv_font_get_glyph_width(caption_font(), 'M', ' ');
+#if FULL_REPLY_MUSE_PX
+    /* Cardputer ADV: the pager counts a Latin letter as a column
+     * like a CJK character, so columns of the caption font's 16 px cell cut a
+     * line with English in it at 10 characters. Pages here are measured in
+     * pixels with the font that draws them (full_glyph_px), so the columns
+     * only cap the narrowest letters, and the rows are all the screen has:
+     * 170 px rows can't fill the caption's bytes, and caption_at() ends a page
+     * at the last whole line that fits them anyway. */
+    int cjk_cols = (FULL_REPLY_W - 6) / 4;
+    const lv_font_t *cjk_font = s_full_font == &lv_font_unscii_8 ? caption_font() : full_mixed_font();
+    int cjk_lines = full_rows(cjk_font, CJK_LINE_SPACE);
+    cjk_lines = cjk_lines < lines ? cjk_lines : lines;
+    ESP_LOGI(TAG, "full-screen CJK pages: %d cols x %d, %d px, line %d px", cjk_cols, cjk_lines,
+             FULL_REPLY_W - 6, (int)lv_font_get_line_height(cjk_font));
+#else
+    int cjk_cols = (FULL_REPLY_W - 6) / lv_font_get_glyph_width(caption_font(), 'M', ' ');
     int cjk_lines = full_rows(caption_font(), CJK_LINE_SPACE);
     cjk_lines = cjk_lines < lines ? cjk_lines : lines;
     while (cjk_lines > 1 && (3 * cjk_cols + 1) * cjk_lines > MUSE_CAPTION_MAX - 1) {
         cjk_lines--;
     }
+#endif
     muse_state_set_cjk_page(cjk_cols, cjk_lines);
 #endif
 #if CONFIG_MUSE_LATIN_FONT
-    int latin_cols = (s_w - 6) / lv_font_get_glyph_width(&muse_font_latin_16, 'M', ' ');
+    int latin_cols = (FULL_REPLY_W - 6) / lv_font_get_glyph_width(&muse_font_latin_16, 'M', ' ');
     int latin_lines = full_rows(&muse_font_latin_16, CAPTION_LINE_SPACE);
     latin_lines = latin_lines < lines ? latin_lines : lines;
     while (latin_lines > 1 && (3 * latin_cols + 1) * latin_lines > MUSE_CAPTION_MAX - 1) {
@@ -2098,7 +2181,7 @@ static void build_screen(void)
 #if CONFIG_MUSE_SMALL_FULL_REPLY
         if (!s_long) {   /* the long layout has its own page of the reply */
             s_full_reply_h = s_h - FULL_REPLY_TOP - 6;
-            muse_chat_set_caption_px(s_w - 6, full_glyph_px);
+            muse_chat_set_caption_px(FULL_REPLY_W - 6, full_glyph_px);
             apply_text_size();
         }
 #endif
@@ -3305,15 +3388,33 @@ static void set_full_reply(bool on)
         return;
     }
     s_full_reply = on;
-    lv_obj_set_flag(s_canvas, LV_OBJ_FLAG_HIDDEN, on);
+#if FULL_REPLY_MUSE_PX
+    /* Muse shrinks into the left column, centred under the status line. */
     if (on) {
-        lv_obj_set_size(s_caption_lbl, s_w, s_full_reply_h);
+        set_canvas_px(FULL_REPLY_MUSE_PX);
+        lv_obj_align(s_canvas, LV_ALIGN_TOP_LEFT, 0,
+                     FULL_REPLY_TOP + (s_full_reply_h - FULL_REPLY_MUSE_PX) / 2);
+    } else {
+        set_canvas_px(s_canvas_px);
+        lv_obj_align(s_canvas, LV_ALIGN_CENTER, 0, s_big_y);
+    }
+#else
+    lv_obj_set_flag(s_canvas, LV_OBJ_FLAG_HIDDEN, on);
+#endif
+    if (on) {
+        lv_obj_set_size(s_caption_lbl, FULL_REPLY_W, s_full_reply_h);
         lv_obj_set_style_pad_hor(s_caption_lbl, 3, 0);
         lv_obj_set_style_bg_opa(s_caption_lbl, LV_OPA_COVER, 0);
         lv_label_set_long_mode(s_caption_lbl, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_align(s_caption_lbl, LV_ALIGN_TOP_MID, 0, FULL_REPLY_TOP);
+        lv_obj_align(s_caption_lbl, FULL_REPLY_MUSE_PX ? LV_ALIGN_TOP_RIGHT : LV_ALIGN_TOP_MID, 0, FULL_REPLY_TOP);
+#if FULL_REPLY_MUSE_PX
+        lv_obj_set_style_text_align(s_caption_lbl, LV_TEXT_ALIGN_LEFT, 0);   /* reads on from Muse's column */
+#endif
         set_full_font();
     } else {
+#if FULL_REPLY_MUSE_PX
+        lv_obj_set_style_text_align(s_caption_lbl, LV_TEXT_ALIGN_CENTER, 0);   /* the band's, as make_label() set it */
+#endif
         lv_obj_set_size(s_caption_lbl, SMALL_BAND_W, caption_band_h());
         lv_obj_set_style_bg_opa(s_caption_lbl, LV_OPA_70, 0);
         lv_label_set_long_mode(s_caption_lbl, LV_LABEL_LONG_MODE_DOTS);
