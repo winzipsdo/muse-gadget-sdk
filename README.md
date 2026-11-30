@@ -14,6 +14,20 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
+> [!NOTE]
+> **This fork: M5Stack Cardputer ADV, made usable.** The upstream Cardputer
+> ADV port (no PSRAM) couldn't hold a Muse session ("Can't reach Muse") and
+> didn't show Chinese replies. This branch fixes the session's RAM (in-place
+> decryption, buffers reserved at boot), turns on CJK captions, keeps Muse on
+> screen beside the reply, and fixes the reply's fonts and line wrapping.
+> Other boards build exactly as upstream. Details, build steps (including
+> native Windows) and test results:
+> [`esp32/devices/m5stack-cardputer-adv.md`](esp32/devices/m5stack-cardputer-adv.md).
+>
+> **本 fork：让 M5Stack Cardputer ADV 真正可用。** 上游的 Cardputer ADV 移植（无 PSRAM）会话起不来（显示 “Can't reach Muse”），中文回复也显示不出来。这个分支修好了会话内存问题（原地解密、开机预留缓冲区），开启了中文字幕，回复时 Muse 留在屏幕左边，并修正了回复的字体和换行。其他板子的编译结果和上游一致。详细说明、编译步骤（含 Windows）和测试结果见上面的链接。
+>
+> Upstream: [facebookincubator/muse-gadget-sdk](https://github.com/facebookincubator/muse-gadget-sdk)
+
 # Muse Gadgets
 
 <p align="center">
